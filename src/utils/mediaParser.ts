@@ -168,6 +168,14 @@ function getConfiguredBackendBase(): string | null {
   return null;
 }
 
+export function warmUpBackend(): void {
+  const backendBase = getConfiguredBackendBase();
+  if (!backendBase) return;
+  fetch(`${backendBase}/health`, { method: 'GET', keepalive: true }).catch(() => {
+    // Silent background warmup
+  });
+}
+
 export function getDirectBackendDownloadOption(
   normalizedUrl: string,
   platform: PlatformId | 'direct',
@@ -385,12 +393,11 @@ async function resolveYouTubeMedia(
   let thumbnailUrl = fallbackThumb;
   const options: MediaOption[] = [];
 
-  // Try Invidious CORS API first for real stream URLs
-  const instances = await getCorsInvidiousInstances();
-  for (const base of instances) {
+  // Try primary Invidious instance immediately (avoid 3.5s directory lookup delay)
+  const tryInstance = async (base: string): Promise<boolean> => {
     try {
-      const res = await fetchWithTimeout(`${base}/api/v1/videos/${ytId}`, 6500);
-      if (!res.ok) continue;
+      const res = await fetchWithTimeout(`${base}/api/v1/videos/${ytId}`, 5000);
+      if (!res.ok) return false;
       const data = (await res.json()) as InvidiousVideoResponse;
       if (data.title) title = data.title;
       if (data.author) author = data.author;
@@ -497,9 +504,19 @@ async function resolveYouTubeMedia(
         }
       }
 
-      if (options.length > 0) break;
+      return options.length > 0;
     } catch {
-      // Try next instance
+      return false;
+    }
+  };
+
+  let resolved = await tryInstance(DEFAULT_INVIDIOUS_INSTANCES[0]);
+  if (!resolved) {
+    const instances = await getCorsInvidiousInstances();
+    for (const base of instances) {
+      if (base === DEFAULT_INVIDIOUS_INSTANCES[0]) continue;
+      resolved = await tryInstance(base);
+      if (resolved) break;
     }
   }
 
@@ -782,22 +799,7 @@ export async function analyzeMediaLink(params: {
     };
   }
 
-  const backendResult = await resolveViaBackend({
-    normalizedUrl,
-    platform,
-    platformName,
-    audioMode: params.audioMode,
-    qualityMode: params.qualityMode,
-  });
-  if (backendResult) return backendResult;
-
-  if (platform === 'youtube') {
-    const ytId = extractYouTubeVideoId(normalizedUrl);
-    if (ytId) {
-      return resolveYouTubeMedia(ytId, normalizedUrl, params.audioMode, params.qualityMode);
-    }
-  }
-
+  // Run fast browser-direct extractors first (< 1s) for TikTok, X, and YouTube
   if (platform === 'tiktok') {
     const ttResult = await resolveTikTokMedia(normalizedUrl, params.audioMode, params.qualityMode);
     if (ttResult) return ttResult;
@@ -807,6 +809,22 @@ export async function analyzeMediaLink(params: {
     const xResult = await resolveXTwitterMedia(normalizedUrl);
     if (xResult) return xResult;
   }
+
+  if (platform === 'youtube') {
+    const ytId = extractYouTubeVideoId(normalizedUrl);
+    if (ytId) {
+      return resolveYouTubeMedia(ytId, normalizedUrl, params.audioMode, params.qualityMode);
+    }
+  }
+
+  const backendResult = await resolveViaBackend({
+    normalizedUrl,
+    platform,
+    platformName,
+    audioMode: params.audioMode,
+    qualityMode: params.qualityMode,
+  });
+  if (backendResult) return backendResult;
 
   // Fallback for Instagram / Facebook / WhatsApp / Pinterest
   const toolInfo = QUICK_TOOLS.find((t) => t.id === params.activeTool);

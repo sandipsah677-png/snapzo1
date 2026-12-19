@@ -430,6 +430,11 @@
   cursor: wait;
 }
 
+.get-link-btn.download-primary-btn {
+  background: linear-gradient(180deg, #1cb853 0%, #0d923d 100%);
+  box-shadow: 0 8px 18px -4px rgba(13, 146, 61, 0.45);
+}
+
 .btn-icon {
   width: 18px;
   height: 18px;

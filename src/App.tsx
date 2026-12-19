@@ -31,6 +31,7 @@ import {
   normalizeInputUrl,
   saveBlobUrlToDevice,
   triggerBrowserDownload,
+  warmUpBackend,
   type DownloadState,
   type MediaOption,
   type ParsedMediaResult,
@@ -71,6 +72,10 @@ export function App() {
   const [result, setResult] = useState<ParsedMediaResult | null>(null);
   const [lastQueryKey, setLastQueryKey] = useState<string>('');
   const [downloadState, setDownloadState] = useState<DownloadState | null>(null);
+
+  useEffect(() => {
+    warmUpBackend();
+  }, []);
 
   useEffect(() => {
     const currentUrl = downloadState?.blobUrl;
@@ -121,7 +126,7 @@ export function App() {
         if (detected !== 'direct') {
           setActivePlatform(detected);
         }
-        setInfoMsg('Link pasted! Click "Get Link" or "Download Now".');
+        setInfoMsg('Link pasted! Click "Download Now".');
       } else {
         setInfoMsg('Clipboard is empty. Please paste a link manually.');
       }
@@ -161,8 +166,7 @@ export function App() {
 
     // Synchronously start native device download before any await so Android/iOS
     // saves straight to Downloads & Phone Gallery without gesture expiry.
-    let startedSyncDownload = false;
-    if (autoDownload) {
+    if (autoDownload && detected !== 'youtube' && detected !== 'tiktok' && detected !== 'x') {
       const syncOption = getDirectBackendDownloadOption(
         normalized,
         detected,
@@ -170,10 +174,15 @@ export function App() {
         qualityMode
       );
       if (syncOption) {
-        startedSyncDownload = true;
         void triggerBrowserDownload(syncOption, (progress) => {
           setDownloadState(progress);
         });
+        setLastQueryKey(queryKey);
+        setInfoMsg(
+          'Download started! Check your Notification Bar / Downloads / Phone Gallery.'
+        );
+        setIsLoading(false);
+        return;
       }
     }
 
@@ -191,22 +200,7 @@ export function App() {
 
       if (autoDownload) {
         const primary = parsed.options[0];
-        if (startedSyncDownload) {
-          if (primary?.downloadUrl) {
-            setDownloadState({
-              status: 'opened',
-              filename: primary.filename || 'snapzo-video.mp4',
-              format: primary.format,
-              loadedBytes: 0,
-              totalBytes: 0,
-              percent: 100,
-              directUrl: primary.downloadUrl,
-            });
-          }
-          setInfoMsg(
-            'Download started in your browser! Check Notification Bar / Downloads / Phone Gallery.'
-          );
-        } else if (primary?.downloadUrl) {
+        if (primary?.downloadUrl) {
           await startInPageDownload(primary);
         } else {
           setInfoMsg(
@@ -409,7 +403,7 @@ export function App() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void runLinkAnalysis(false);
+                void runLinkAnalysis(true);
               }}
             >
               <div className="url-input-group">
@@ -432,6 +426,7 @@ export function App() {
                       setUrlInput('');
                       setResult(null);
                       setLastQueryKey('');
+                      setDownloadState(null);
                       setErrorMsg(null);
                       setInfoMsg(null);
                     }}
@@ -450,11 +445,11 @@ export function App() {
 
                 <button
                   type="submit"
-                  className="get-link-btn"
+                  className="get-link-btn download-primary-btn"
                   disabled={isLoading}
                 >
                   <DownloadTrayIcon className="btn-icon" />
-                  <span>{isLoading ? 'Checking...' : 'Get Link'}</span>
+                  <span>{isLoading ? 'Downloading...' : 'Download Now'}</span>
                 </button>
               </div>
 
@@ -491,19 +486,6 @@ export function App() {
                     </label>
                   </div>
                 </div>
-              </div>
-
-              {/* Green Download CTA */}
-              <div className="download-cta-wrap">
-                <button
-                  type="button"
-                  className="download-now-btn"
-                  disabled={isLoading}
-                  onClick={() => void runLinkAnalysis(true)}
-                >
-                  <DownloadTrayIcon className="btn-icon" />
-                  <span>{isLoading ? 'Preparing Download...' : 'Download Now'}</span>
-                </button>
               </div>
             </form>
 
