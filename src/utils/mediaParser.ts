@@ -19,6 +19,18 @@ export type QuickToolId =
 export type AudioMode = 'with-audio' | 'only-audio';
 export type QualityMode = 'hd' | 'sd';
 
+export interface DownloadState {
+  status: 'downloading' | 'completed' | 'opened' | 'error';
+  filename: string;
+  format: string;
+  loadedBytes: number;
+  totalBytes: number;
+  percent: number | null;
+  blobUrl?: string;
+  mimeType?: string;
+  errorMessage?: string;
+}
+
 export interface MediaOption {
   id: string;
   label: string;
@@ -381,7 +393,7 @@ async function resolveYouTubeMedia(
             quality: preferredAudio.audioQuality?.replace('AUDIO_QUALITY_', '') || 'HIGH',
             sizeEstimate: formatBytes(preferredAudio.clen),
             downloadUrl: preferredAudio.url,
-            filename: `snapzo1-${ytId}.${ext}`,
+            filename: `snapzo-${ytId}.${ext}`,
             supportsBlobDownload: false,
           });
         }
@@ -403,7 +415,7 @@ async function resolveYouTubeMedia(
             quality: qLabel,
             sizeEstimate: formatBytes(stream.clen || stream.size),
             downloadUrl: stream.url,
-            filename: `snapzo1-${ytId}-${qLabel}.${ext}`,
+            filename: `snapzo-${ytId}-${qLabel}.${ext}`,
             supportsBlobDownload: false,
           });
         }
@@ -437,7 +449,7 @@ async function resolveYouTubeMedia(
             quality: qLabel,
             sizeEstimate: formatBytes(vid.clen),
             downloadUrl: vid.url,
-            filename: `snapzo1-${ytId}-${qLabel}.mp4`,
+            filename: `snapzo-${ytId}-${qLabel}.mp4`,
             supportsBlobDownload: false,
           });
         }
@@ -454,7 +466,7 @@ async function resolveYouTubeMedia(
             quality: 'Audio',
             sizeEstimate: formatBytes(audioFallback.clen),
             downloadUrl: audioFallback.url,
-            filename: `snapzo1-${ytId}.${ext}`,
+            filename: `snapzo-${ytId}.${ext}`,
             supportsBlobDownload: false,
           });
         }
@@ -495,7 +507,7 @@ async function resolveYouTubeMedia(
     quality: 'HD',
     sizeEstimate: '~200 KB',
     downloadUrl: thumbnailUrl,
-    filename: `snapzo1-${ytId}-thumbnail.jpg`,
+    filename: `snapzo-${ytId}-thumbnail.jpg`,
     supportsBlobDownload: true,
   });
 
@@ -557,7 +569,7 @@ async function resolveTikTokMedia(
           quality: 'Audio',
           sizeEstimate: 'MP3',
           downloadUrl: d.music,
-          filename: `snapzo1-tiktok-${d.id || 'audio'}.mp3`,
+          filename: `snapzo-tiktok-${d.id || 'audio'}.mp3`,
           supportsBlobDownload: true,
         });
       }
@@ -570,7 +582,7 @@ async function resolveTikTokMedia(
           quality: 'HD',
           sizeEstimate: formatBytes(d.hd_size),
           downloadUrl: d.hdplay,
-          filename: `snapzo1-tiktok-${d.id || 'video'}-hd.mp4`,
+          filename: `snapzo-tiktok-${d.id || 'video'}-hd.mp4`,
           supportsBlobDownload: true,
         });
       }
@@ -582,7 +594,7 @@ async function resolveTikTokMedia(
           quality: 'Standard',
           sizeEstimate: formatBytes(d.size),
           downloadUrl: d.play,
-          filename: `snapzo1-tiktok-${d.id || 'video'}.mp4`,
+          filename: `snapzo-tiktok-${d.id || 'video'}.mp4`,
           supportsBlobDownload: true,
         });
       }
@@ -594,7 +606,7 @@ async function resolveTikTokMedia(
           quality: 'Audio',
           sizeEstimate: 'MP3',
           downloadUrl: d.music,
-          filename: `snapzo1-tiktok-${d.id || 'audio'}.mp3`,
+          filename: `snapzo-tiktok-${d.id || 'audio'}.mp3`,
           supportsBlobDownload: true,
         });
       }
@@ -608,7 +620,7 @@ async function resolveTikTokMedia(
         quality: 'Cover',
         sizeEstimate: 'Image',
         downloadUrl: d.cover,
-        filename: `snapzo1-tiktok-${d.id || 'cover'}.jpg`,
+        filename: `snapzo-tiktok-${d.id || 'cover'}.jpg`,
         supportsBlobDownload: true,
       });
     }
@@ -665,7 +677,7 @@ async function resolveXTwitterMedia(normalizedUrl: string): Promise<ParsedMediaR
         quality: resLabel,
         sizeEstimate: 'MP4',
         downloadUrl: vid.url,
-        filename: `snapzo1-x-${statusId}-${index + 1}.mp4`,
+        filename: `snapzo-x-${statusId}-${index + 1}.mp4`,
         supportsBlobDownload: true,
       });
     });
@@ -679,7 +691,7 @@ async function resolveXTwitterMedia(normalizedUrl: string): Promise<ParsedMediaR
         quality: photo.width ? `${photo.width}px` : 'HD',
         sizeEstimate: 'Image',
         downloadUrl: photo.url,
-        filename: `snapzo1-x-${statusId}-${index + 1}.jpg`,
+        filename: `snapzo-x-${statusId}-${index + 1}.jpg`,
         supportsBlobDownload: true,
       });
     });
@@ -738,7 +750,7 @@ export async function analyzeMediaLink(params: {
           quality: 'Original',
           sizeEstimate: 'Direct File',
           downloadUrl: normalizedUrl,
-          filename: `snapzo1-media.${ext.toLowerCase()}`,
+          filename: `snapzo-media.${ext.toLowerCase()}`,
           supportsBlobDownload: true,
         },
       ],
@@ -797,25 +809,157 @@ export async function analyzeMediaLink(params: {
   };
 }
 
-export async function triggerBrowserDownload(option: MediaOption): Promise<'blob' | 'opened' | 'none'> {
-  if (!option.downloadUrl) return 'none';
+function getMimeTypeForFormat(format: string, headerMime?: string | null): string {
+  const cleanHeader = headerMime?.split(';')[0]?.trim().toLowerCase();
+  if (cleanHeader && cleanHeader !== 'application/octet-stream') {
+    return cleanHeader;
+  }
+  switch (format.toUpperCase()) {
+    case 'MP4':
+      return 'video/mp4';
+    case 'WEBM':
+      return 'video/webm';
+    case 'MP3':
+      return 'audio/mpeg';
+    case 'M4A':
+      return 'audio/mp4';
+    case 'JPG':
+    case 'JPEG':
+      return 'image/jpeg';
+    case 'PNG':
+      return 'image/png';
+    case 'WEBP':
+      return 'image/webp';
+    default:
+      return 'video/mp4';
+  }
+}
 
-  const filename = option.filename || `snapzo1-${option.id}.${option.format.toLowerCase()}`;
+function extractFilenameFromHeader(
+  headerValue: string | null,
+  fallback: string
+): string {
+  if (!headerValue) return fallback;
+  const asciiMatch = headerValue.match(/filename="([^"]+)"/i);
+  if (asciiMatch?.[1]) return asciiMatch[1];
+  const utf8Match = headerValue.match(/filename\*=utf-8''([^;]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+export function formatReadableBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 KB';
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1) return `${mb.toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+export function saveBlobUrlToDevice(blobUrl: string, filename: string): void {
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+export async function triggerBrowserDownload(
+  option: MediaOption,
+  onProgress?: (state: DownloadState) => void
+): Promise<DownloadState> {
+  const defaultFilename =
+    option.filename || `snapzo-${option.id}.${option.format.toLowerCase()}`;
+
+  if (!option.downloadUrl) {
+    const errState: DownloadState = {
+      status: 'error',
+      filename: defaultFilename,
+      format: option.format,
+      loadedBytes: 0,
+      totalBytes: 0,
+      percent: null,
+      errorMessage: 'Download URL unavailable.',
+    };
+    onProgress?.(errState);
+    return errState;
+  }
 
   if (option.supportsBlobDownload) {
     try {
+      onProgress?.({
+        status: 'downloading',
+        filename: defaultFilename,
+        format: option.format,
+        loadedBytes: 0,
+        totalBytes: 0,
+        percent: 0,
+      });
+
       const response = await fetch(option.downloadUrl);
-      if (!response.ok) throw new Error('Fetch failed');
-      const blob = await response.blob();
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+      const totalBytes = Number(response.headers.get('Content-Length') || 0);
+      const serverFilename = extractFilenameFromHeader(
+        response.headers.get('Content-Disposition'),
+        defaultFilename
+      );
+      const mimeType = getMimeTypeForFormat(
+        option.format,
+        response.headers.get('Content-Type')
+      );
+
+      let blob: Blob;
+      if (response.body) {
+        const reader = response.body.getReader();
+        const chunks: BlobPart[] = [];
+        let loadedBytes = 0;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            chunks.push(value);
+            loadedBytes += value.byteLength;
+            onProgress?.({
+              status: 'downloading',
+              filename: serverFilename,
+              format: option.format,
+              loadedBytes,
+              totalBytes,
+              percent:
+                totalBytes > 0
+                  ? Math.min(99, Math.round((loadedBytes / totalBytes) * 100))
+                  : null,
+            });
+          }
+        }
+        blob = new Blob(chunks, { type: mimeType });
+      } else {
+        const rawBlob = await response.blob();
+        blob = new Blob([rawBlob], { type: mimeType });
+      }
+
       const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = objectUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-      return 'blob';
+      saveBlobUrlToDevice(objectUrl, serverFilename);
+
+      const doneState: DownloadState = {
+        status: 'completed',
+        filename: serverFilename,
+        format: option.format,
+        loadedBytes: blob.size,
+        totalBytes: blob.size,
+        percent: 100,
+        blobUrl: objectUrl,
+        mimeType,
+      };
+      onProgress?.(doneState);
+      return doneState;
     } catch {
       // Fall through to direct link open
     }
@@ -827,9 +971,19 @@ export async function triggerBrowserDownload(option: MediaOption): Promise<'blob
     anchor.target = '_blank';
     anchor.rel = 'noopener noreferrer';
   }
-  anchor.download = filename;
+  anchor.download = defaultFilename;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  return option.isAttachmentEndpoint ? 'blob' : 'opened';
+
+  const fallbackState: DownloadState = {
+    status: 'opened',
+    filename: defaultFilename,
+    format: option.format,
+    loadedBytes: 0,
+    totalBytes: 0,
+    percent: 100,
+  };
+  onProgress?.(fallbackState);
+  return fallbackState;
 }

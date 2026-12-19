@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './App.css';
 import {
   BoltIcon,
@@ -27,9 +27,12 @@ import {
   QUICK_TOOLS,
   analyzeMediaLink,
   detectPlatformFromUrl,
+  formatReadableBytes,
   normalizeInputUrl,
+  saveBlobUrlToDevice,
   triggerBrowserDownload,
   type AudioMode,
+  type DownloadState,
   type MediaOption,
   type ParsedMediaResult,
   type PlatformId,
@@ -68,6 +71,14 @@ export function App() {
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [result, setResult] = useState<ParsedMediaResult | null>(null);
   const [lastQueryKey, setLastQueryKey] = useState<string>('');
+  const [downloadState, setDownloadState] = useState<DownloadState | null>(null);
+
+  useEffect(() => {
+    const currentUrl = downloadState?.blobUrl;
+    return () => {
+      if (currentUrl) URL.revokeObjectURL(currentUrl);
+    };
+  }, [downloadState?.blobUrl]);
 
   const downloaderCardRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -140,18 +151,14 @@ export function App() {
 
     // If already analyzed with same parameters, download immediately
     if (autoDownload && result && lastQueryKey === queryKey && result.options[0]?.downloadUrl) {
-      const outcome = await triggerBrowserDownload(result.options[0]);
-      setInfoMsg(
-        outcome === 'blob'
-          ? `Downloading ${result.options[0].label}...`
-          : `Opening download for ${result.options[0].label}...`
-      );
+      await startInPageDownload(result.options[0]);
       return;
     }
 
     setIsLoading(true);
     setErrorMsg(null);
     setInfoMsg(null);
+    setDownloadState(null);
 
     try {
       const parsed = await analyzeMediaLink({
@@ -168,12 +175,7 @@ export function App() {
       if (autoDownload) {
         const primary = parsed.options[0];
         if (primary?.downloadUrl) {
-          const outcome = await triggerBrowserDownload(primary);
-          setInfoMsg(
-            outcome === 'blob'
-              ? `Downloading started: ${primary.label}`
-              : `Download link opened: ${primary.label} (all formats are also listed below).`
-          );
+          await startInPageDownload(primary);
         } else {
           setInfoMsg(
             parsed.note || 'Link checked. Check available options below.'
@@ -189,6 +191,19 @@ export function App() {
     }
   }
 
+  async function startInPageDownload(option: MediaOption) {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    const finalState = await triggerBrowserDownload(option, (progress) => {
+      setDownloadState(progress);
+    });
+    if (finalState.status === 'completed') {
+      setInfoMsg(`Downloaded inside Snapzo: ${finalState.filename}`);
+    } else if (finalState.status === 'opened') {
+      setInfoMsg(`Opened stream for ${option.label}.`);
+    }
+  }
+
   async function handleOptionClick(
     e: React.MouseEvent<HTMLAnchorElement>,
     option: MediaOption
@@ -199,12 +214,7 @@ export function App() {
     }
     if (option.supportsBlobDownload) {
       e.preventDefault();
-      const outcome = await triggerBrowserDownload(option);
-      setInfoMsg(
-        outcome === 'blob'
-          ? `Downloading ${option.label}...`
-          : `Opening ${option.label}...`
-      );
+      await startInPageDownload(option);
     }
   }
 
@@ -502,6 +512,101 @@ export function App() {
 
             {errorMsg && <div className="status-alert error">{errorMsg}</div>}
             {infoMsg && <div className="status-alert info">{infoMsg}</div>}
+
+            {downloadState && (
+              <div className="download-progress-card" aria-live="polite">
+                <div className="download-progress-top">
+                  <div className="download-progress-title">
+                    {downloadState.status === 'downloading' && (
+                      <>
+                        <span className="status-dot pulse" />
+                        <span>
+                          Downloading in Snapzo...{' '}
+                          {downloadState.percent !== null
+                            ? `${downloadState.percent}%`
+                            : formatReadableBytes(downloadState.loadedBytes)}
+                        </span>
+                      </>
+                    )}
+                    {downloadState.status === 'completed' && (
+                      <>
+                        <span className="status-dot done" />
+                        <span>
+                          Downloaded Successfully (
+                          {formatReadableBytes(downloadState.loadedBytes)})
+                        </span>
+                      </>
+                    )}
+                    {downloadState.status === 'opened' && (
+                      <>
+                        <span className="status-dot done" />
+                        <span>Opened Media Stream</span>
+                      </>
+                    )}
+                  </div>
+                  <span className="download-progress-file">
+                    {downloadState.filename}
+                  </span>
+                </div>
+
+                <div className="progress-track">
+                  <div
+                    className={`progress-fill ${
+                      downloadState.percent === null &&
+                      downloadState.status === 'downloading'
+                        ? 'indeterminate'
+                        : ''
+                    }`}
+                    style={{
+                      width:
+                        downloadState.percent !== null
+                          ? `${downloadState.percent}%`
+                          : '45%',
+                    }}
+                  />
+                </div>
+
+                {downloadState.status === 'completed' && downloadState.blobUrl && (
+                  <div className="inpage-player-wrap">
+                    {downloadState.mimeType?.startsWith('video/') && (
+                      <video
+                        src={downloadState.blobUrl}
+                        controls
+                        playsInline
+                        className="inpage-video-player"
+                      />
+                    )}
+                    {downloadState.mimeType?.startsWith('audio/') && (
+                      <audio
+                        src={downloadState.blobUrl}
+                        controls
+                        className="inpage-audio-player"
+                      />
+                    )}
+                    {downloadState.mimeType?.startsWith('image/') && (
+                      <img
+                        src={downloadState.blobUrl}
+                        alt={downloadState.filename}
+                        className="inpage-image-player"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className="save-again-btn"
+                      onClick={() =>
+                        saveBlobUrlToDevice(
+                          downloadState.blobUrl!,
+                          downloadState.filename
+                        )
+                      }
+                    >
+                      <DownloadTrayIcon className="btn-icon" />
+                      <span>Save to Device ({downloadState.format})</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {result && (
               <div className="result-panel" aria-live="polite">

@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
-app = FastAPI(title="Snapzo1 Media Downloader API", version="1.1.0")
+app = FastAPI(title="Snapzo Media Downloader API", version="1.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -20,6 +20,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition", "Content-Length", "Content-Type"],
 )
 
 
@@ -53,9 +54,37 @@ def _validate_proxy_media_url(raw_url: str) -> str:
     return clean
 
 
-def _sanitize_filename(name: str) -> str:
-    cleaned = re.sub(r'[\\/:*?"<>|\r\n]+', "_", name).strip()
-    return (cleaned[:80] or "snapzo1-media").strip()
+def _sanitize_ascii_stem(name: str, fallback: str = "snapzo-media") -> str:
+    ascii_only = name.encode("ascii", "ignore").decode("ascii")
+    cleaned = re.sub(r"[^A-Za-z0-9 _-]+", " ", ascii_only)
+    collapsed = re.sub(r"\s+", "-", cleaned).strip("-_ ")
+    return (collapsed[:55] or fallback).strip("-_ ")
+
+
+def _sanitize_filename_with_ext(name: str, default_ext: str = "mp4") -> str:
+    stem, ext = os.path.splitext(name)
+    clean_ext = re.sub(r"[^A-Za-z0-9]", "", ext).lower() or default_ext.lstrip(".").lower()
+    clean_stem = _sanitize_ascii_stem(stem, fallback="snapzo-media")
+    return f"{clean_stem}.{clean_ext}"
+
+
+def _mime_for_filename(filename: str) -> str:
+    ext = os.path.splitext(filename)[1].lower()
+    if ext == ".mp4":
+        return "video/mp4"
+    if ext == ".webm":
+        return "video/webm"
+    if ext == ".mp3":
+        return "audio/mpeg"
+    if ext == ".m4a":
+        return "audio/mp4"
+    if ext in (".jpg", ".jpeg"):
+        return "image/jpeg"
+    if ext == ".png":
+        return "image/png"
+    if ext == ".webp":
+        return "image/webp"
+    return "video/mp4"
 
 
 def _format_size(size_bytes: int | float | None) -> str:
@@ -166,6 +195,7 @@ def extract_media(payload: ExtractRequest) -> dict:
             options: list[dict] = []
             if ig_fallback.get("video_url"):
                 enc_direct = quote(ig_fallback["video_url"], safe="")
+                fname = f"snapzo-ig-{ig_fallback['shortcode']}.mp4"
                 options.append(
                     {
                         "id": "ig-embed-video",
@@ -173,14 +203,14 @@ def extract_media(payload: ExtractRequest) -> dict:
                         "format": "MP4",
                         "quality": "HD",
                         "sizeEstimate": "Ready",
-                        "downloadUrl": f"/api/proxy-file?url={enc_direct}&filename=snapzo1-ig-{ig_fallback['shortcode']}.mp4",
-                        "filename": f"snapzo1-ig-{ig_fallback['shortcode']}.mp4",
-                        "supportsBlobDownload": False,
-                        "isAttachmentEndpoint": True,
+                        "downloadUrl": f"/api/proxy-file?url={enc_direct}&filename={fname}",
+                        "filename": fname,
+                        "supportsBlobDownload": True,
                     }
                 )
             if ig_fallback.get("image_url"):
                 enc_img = quote(ig_fallback["image_url"], safe="")
+                img_name = f"snapzo-ig-{ig_fallback['shortcode']}.jpg"
                 options.append(
                     {
                         "id": "ig-embed-image",
@@ -188,10 +218,9 @@ def extract_media(payload: ExtractRequest) -> dict:
                         "format": "JPG",
                         "quality": "Original",
                         "sizeEstimate": "Image",
-                        "downloadUrl": f"/api/proxy-file?url={enc_img}&filename=snapzo1-ig-{ig_fallback['shortcode']}.jpg",
-                        "filename": f"snapzo1-ig-{ig_fallback['shortcode']}.jpg",
-                        "supportsBlobDownload": False,
-                        "isAttachmentEndpoint": True,
+                        "downloadUrl": f"/api/proxy-file?url={enc_img}&filename={img_name}",
+                        "filename": img_name,
+                        "supportsBlobDownload": True,
                     }
                 )
             return {
@@ -214,6 +243,7 @@ def extract_media(payload: ExtractRequest) -> dict:
     thumbnail = info.get("thumbnail")
     platform_name = info.get("extractor_key") or "Media"
     encoded_url = quote(target_url, safe="")
+    safe_stem = _sanitize_ascii_stem(title, fallback="snapzo-video")
 
     options: list[dict] = []
     if payload.audioMode == "only-audio":
@@ -225,9 +255,8 @@ def extract_media(payload: ExtractRequest) -> dict:
                 "quality": "320 kbps" if payload.qualityMode == "hd" else "128 kbps",
                 "sizeEstimate": "Audio",
                 "downloadUrl": f"/api/download?url={encoded_url}&audioMode=only-audio&qualityMode={payload.qualityMode}",
-                "filename": f"{_sanitize_filename(title)}.mp3",
-                "supportsBlobDownload": False,
-                "isAttachmentEndpoint": True,
+                "filename": f"{safe_stem}.mp3",
+                "supportsBlobDownload": True,
             }
         )
     else:
@@ -240,9 +269,8 @@ def extract_media(payload: ExtractRequest) -> dict:
                 "quality": max_h,
                 "sizeEstimate": _format_size(info.get("filesize") or info.get("filesize_approx")),
                 "downloadUrl": f"/api/download?url={encoded_url}&audioMode=with-audio&qualityMode={payload.qualityMode}",
-                "filename": f"{_sanitize_filename(title)}.mp4",
-                "supportsBlobDownload": False,
-                "isAttachmentEndpoint": True,
+                "filename": f"{safe_stem}.mp4",
+                "supportsBlobDownload": True,
             }
         )
         options.append(
@@ -253,9 +281,8 @@ def extract_media(payload: ExtractRequest) -> dict:
                 "quality": "Audio",
                 "sizeEstimate": "MP3",
                 "downloadUrl": f"/api/download?url={encoded_url}&audioMode=only-audio&qualityMode=hd",
-                "filename": f"{_sanitize_filename(title)}.mp3",
-                "supportsBlobDownload": False,
-                "isAttachmentEndpoint": True,
+                "filename": f"{safe_stem}.mp3",
+                "supportsBlobDownload": True,
             }
         )
 
@@ -268,9 +295,8 @@ def extract_media(payload: ExtractRequest) -> dict:
                 "quality": "HD",
                 "sizeEstimate": "Image",
                 "downloadUrl": thumbnail,
-                "filename": f"{_sanitize_filename(title)}.jpg",
+                "filename": f"{safe_stem}.jpg",
                 "supportsBlobDownload": False,
-                "isAttachmentEndpoint": False,
             }
         )
 
@@ -285,9 +311,10 @@ def extract_media(payload: ExtractRequest) -> dict:
 
 
 @app.get("/api/proxy-file")
-def proxy_file(url: str = Query(...), filename: str = Query("snapzo1-media.mp4")):
+def proxy_file(url: str = Query(...), filename: str = Query("snapzo-media.mp4")):
     target_url = _validate_proxy_media_url(url)
-    safe_name = _sanitize_filename(filename)
+    safe_name = _sanitize_filename_with_ext(filename, default_ext="mp4")
+    mime_type = _mime_for_filename(safe_name)
     req = Request(
         target_url,
         headers={
@@ -312,10 +339,15 @@ def proxy_file(url: str = Query(...), filename: str = Query("snapzo1-media.mp4")
         finally:
             upstream.close()
 
+    headers = {"Content-Disposition": f'attachment; filename="{safe_name}"'}
+    content_length = upstream.headers.get("Content-Length")
+    if content_length:
+        headers["Content-Length"] = content_length
+
     return StreamingResponse(
         _iter_chunks(),
-        media_type="application/octet-stream",
-        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+        media_type=mime_type,
+        headers=headers,
     )
 
 
@@ -327,13 +359,13 @@ def download_media(
     qualityMode: str = Query("hd"),
 ):
     target_url = _validate_http_url(url)
-    temp_dir = tempfile.mkdtemp(prefix="snapzo1_")
+    temp_dir = tempfile.mkdtemp(prefix="snapzo_")
 
     if audioMode == "only-audio":
         ydl_opts = {
             **_base_ydl_opts(),
             "format": "bestaudio/best",
-            "outtmpl": os.path.join(temp_dir, "%(title).70s.%(ext)s"),
+            "outtmpl": os.path.join(temp_dir, "snapzo-audio-%(id)s.%(ext)s"),
             "postprocessors": [
                 {
                     "key": "FFmpegExtractAudio",
@@ -342,22 +374,31 @@ def download_media(
                 }
             ],
         }
+        default_ext = "mp3"
     else:
+        # Prefer widely compatible H.264 (avc1) + AAC (mp4a) in MP4 so Android/iOS/Windows play cleanly
         fmt = (
-            "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best[ext=mp4]/best"
+            "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+            "best[height<=1080][vcodec^=avc1][ext=mp4]/"
+            "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/"
+            "best[height<=1080][ext=mp4]/best[ext=mp4]/best"
             if qualityMode == "hd"
-            else "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best[ext=mp4]/best"
+            else "bestvideo[height<=480][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+            "best[height<=480][vcodec^=avc1][ext=mp4]/"
+            "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/"
+            "best[height<=480][ext=mp4]/best[ext=mp4]/best"
         )
         ydl_opts = {
             **_base_ydl_opts(),
             "format": fmt,
             "merge_output_format": "mp4",
-            "outtmpl": os.path.join(temp_dir, "%(title).70s.%(ext)s"),
+            "outtmpl": os.path.join(temp_dir, "%(title).50s.%(ext)s"),
         }
+        default_ext = "mp4"
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            ydl.extract_info(target_url, download=True)
+            info = ydl.extract_info(target_url, download=True)
 
         files = [
             os.path.join(temp_dir, f)
@@ -368,12 +409,18 @@ def download_media(
             raise HTTPException(status_code=500, detail="Media download produced no file.")
 
         output_path = max(files, key=os.path.getsize)
-        download_name = _sanitize_filename(os.path.basename(output_path))
+        raw_title = (info.get("title") if isinstance(info, dict) else None) or os.path.splitext(
+            os.path.basename(output_path)
+        )[0]
+        actual_ext = os.path.splitext(output_path)[1].lstrip(".") or default_ext
+        download_name = _sanitize_filename_with_ext(f"{raw_title}.{actual_ext}", default_ext=default_ext)
+        mime_type = _mime_for_filename(download_name)
+
         background_tasks.add_task(shutil.rmtree, temp_dir, True)
         return FileResponse(
             path=output_path,
             filename=download_name,
-            media_type="application/octet-stream",
+            media_type=mime_type,
         )
     except HTTPException:
         shutil.rmtree(temp_dir, ignore_errors=True)
