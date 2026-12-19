@@ -140,6 +140,81 @@ export const PLATFORM_SAMPLES: Record<PlatformId, string> = {
 
 const DEFAULT_INVIDIOUS_INSTANCES = ['https://yt.chocolatemoo53.com'];
 
+function getConfiguredBackendBase(): string | null {
+  const envUrl = (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim();
+  if (envUrl) return envUrl.replace(/\/$/, '');
+
+  if (
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  ) {
+    return 'http://127.0.0.1:8000';
+  }
+  return null;
+}
+
+async function resolveViaBackend(params: {
+  normalizedUrl: string;
+  platform: PlatformId | 'direct';
+  platformName: string;
+  audioMode: AudioMode;
+  qualityMode: QualityMode;
+}): Promise<ParsedMediaResult | null> {
+  const backendBase = getConfiguredBackendBase();
+  if (!backendBase) return null;
+
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 14000);
+    const res = await fetch(`${backendBase}/api/extract`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        url: params.normalizedUrl,
+        audioMode: params.audioMode,
+        qualityMode: params.qualityMode,
+      }),
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      originalUrl?: string;
+      platformName?: string;
+      title?: string;
+      author?: string;
+      thumbnailUrl?: string;
+      options?: MediaOption[];
+    };
+
+    const options = (data.options || []).map((opt) => ({
+      ...opt,
+      downloadUrl: opt.downloadUrl?.startsWith('/')
+        ? `${backendBase}${opt.downloadUrl}`
+        : opt.downloadUrl,
+    }));
+
+    if (options.length === 0) return null;
+
+    return {
+      originalUrl: data.originalUrl || params.normalizedUrl,
+      platform: params.platform,
+      platformName: data.platformName || params.platformName,
+      title: data.title || `${params.platformName} Media`,
+      author: data.author || params.platformName,
+      thumbnailUrl: data.thumbnailUrl,
+      isDirectFile: false,
+      options,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function formatBytes(bytes?: string | number): string {
   const num = typeof bytes === 'string' ? Number(bytes) : bytes;
   if (!num || !Number.isFinite(num) || num <= 0) return 'Stream';
@@ -667,6 +742,15 @@ export async function analyzeMediaLink(params: {
       ],
     };
   }
+
+  const backendResult = await resolveViaBackend({
+    normalizedUrl,
+    platform,
+    platformName,
+    audioMode: params.audioMode,
+    qualityMode: params.qualityMode,
+  });
+  if (backendResult) return backendResult;
 
   if (platform === 'youtube') {
     const ytId = extractYouTubeVideoId(normalizedUrl);
