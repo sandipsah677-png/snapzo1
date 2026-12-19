@@ -28,6 +28,7 @@ import {
   analyzeMediaLink,
   detectPlatformFromUrl,
   formatReadableBytes,
+  getDirectBackendDownloadOption,
   normalizeInputUrl,
   saveBlobUrlToDevice,
   triggerBrowserDownload,
@@ -160,6 +161,24 @@ export function App() {
     setInfoMsg(null);
     setDownloadState(null);
 
+    // Synchronously start native device download before any await so Android/iOS
+    // saves straight to Downloads & Phone Gallery without gesture expiry.
+    let startedSyncDownload = false;
+    if (autoDownload) {
+      const syncOption = getDirectBackendDownloadOption(
+        normalized,
+        detected,
+        audioMode,
+        qualityMode
+      );
+      if (syncOption) {
+        startedSyncDownload = true;
+        void triggerBrowserDownload(syncOption, (progress) => {
+          setDownloadState(progress);
+        });
+      }
+    }
+
     try {
       const parsed = await analyzeMediaLink({
         rawInput: trimmed,
@@ -174,7 +193,22 @@ export function App() {
 
       if (autoDownload) {
         const primary = parsed.options[0];
-        if (primary?.downloadUrl) {
+        if (startedSyncDownload) {
+          if (primary?.downloadUrl) {
+            setDownloadState({
+              status: 'opened',
+              filename: primary.filename || 'snapzo-video.mp4',
+              format: primary.format,
+              loadedBytes: 0,
+              totalBytes: 0,
+              percent: 100,
+              directUrl: primary.downloadUrl,
+            });
+          }
+          setInfoMsg(
+            'Download started in your browser! Check Notification Bar / Downloads / Phone Gallery.'
+          );
+        } else if (primary?.downloadUrl) {
           await startInPageDownload(primary);
         } else {
           setInfoMsg(
@@ -540,7 +574,7 @@ export function App() {
                     {downloadState.status === 'opened' && (
                       <>
                         <span className="status-dot done" />
-                        <span>Opened Media Stream</span>
+                        <span>Saving to Downloads &amp; Gallery</span>
                       </>
                     )}
                   </div>
@@ -565,6 +599,19 @@ export function App() {
                     }}
                   />
                 </div>
+
+                {downloadState.status === 'opened' && downloadState.directUrl && (
+                  <div className="inpage-player-wrap">
+                    <a
+                      href={downloadState.directUrl}
+                      download={downloadState.filename}
+                      className="save-again-btn"
+                    >
+                      <DownloadTrayIcon className="btn-icon" />
+                      <span>Save Video to Gallery ({downloadState.format})</span>
+                    </a>
+                  </div>
+                )}
 
                 {downloadState.status === 'completed' && downloadState.blobUrl && (
                   <div className="inpage-player-wrap">

@@ -27,6 +27,7 @@ export interface DownloadState {
   totalBytes: number;
   percent: number | null;
   blobUrl?: string;
+  directUrl?: string;
   mimeType?: string;
   errorMessage?: string;
 }
@@ -165,6 +166,30 @@ function getConfiguredBackendBase(): string | null {
     return 'http://127.0.0.1:8000';
   }
   return null;
+}
+
+export function getDirectBackendDownloadOption(
+  normalizedUrl: string,
+  platform: PlatformId | 'direct',
+  audioMode: AudioMode,
+  qualityMode: QualityMode
+): MediaOption | null {
+  const backendBase = getConfiguredBackendBase();
+  if (!backendBase || platform === 'direct' || platform === 'youtube') return null;
+
+  const isAudio = audioMode === 'only-audio';
+  const ext = isAudio ? 'mp3' : 'mp4';
+  return {
+    id: 'direct-backend-download',
+    label: isAudio ? 'Audio (MP3)' : 'Video (MP4)',
+    format: ext.toUpperCase(),
+    quality: qualityMode === 'hd' ? 'HD' : 'SD',
+    sizeEstimate: 'Direct',
+    downloadUrl: `${backendBase}/api/download?url=${encodeURIComponent(normalizedUrl)}&audioMode=${audioMode}&qualityMode=${qualityMode}`,
+    filename: `snapzo-${platform}.${ext}`,
+    supportsBlobDownload: false,
+    isAttachmentEndpoint: true,
+  };
 }
 
 async function resolveViaBackend(params: {
@@ -983,6 +1008,7 @@ export async function triggerBrowserDownload(
     loadedBytes: 0,
     totalBytes: 0,
     percent: 100,
+    directUrl: option.downloadUrl,
   };
   onProgress?.(fallbackState);
   return fallbackState;

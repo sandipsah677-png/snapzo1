@@ -205,7 +205,8 @@ def extract_media(payload: ExtractRequest) -> dict:
                         "sizeEstimate": "Ready",
                         "downloadUrl": f"/api/proxy-file?url={enc_direct}&filename={fname}",
                         "filename": fname,
-                        "supportsBlobDownload": True,
+                        "supportsBlobDownload": False,
+                        "isAttachmentEndpoint": True,
                     }
                 )
             if ig_fallback.get("image_url"):
@@ -220,7 +221,8 @@ def extract_media(payload: ExtractRequest) -> dict:
                         "sizeEstimate": "Image",
                         "downloadUrl": f"/api/proxy-file?url={enc_img}&filename={img_name}",
                         "filename": img_name,
-                        "supportsBlobDownload": True,
+                        "supportsBlobDownload": False,
+                        "isAttachmentEndpoint": True,
                     }
                 )
             return {
@@ -256,7 +258,8 @@ def extract_media(payload: ExtractRequest) -> dict:
                 "sizeEstimate": "Audio",
                 "downloadUrl": f"/api/download?url={encoded_url}&audioMode=only-audio&qualityMode={payload.qualityMode}",
                 "filename": f"{safe_stem}.mp3",
-                "supportsBlobDownload": True,
+                "supportsBlobDownload": False,
+                "isAttachmentEndpoint": True,
             }
         )
     else:
@@ -270,7 +273,8 @@ def extract_media(payload: ExtractRequest) -> dict:
                 "sizeEstimate": _format_size(info.get("filesize") or info.get("filesize_approx")),
                 "downloadUrl": f"/api/download?url={encoded_url}&audioMode=with-audio&qualityMode={payload.qualityMode}",
                 "filename": f"{safe_stem}.mp4",
-                "supportsBlobDownload": True,
+                "supportsBlobDownload": False,
+                "isAttachmentEndpoint": True,
             }
         )
         options.append(
@@ -282,7 +286,8 @@ def extract_media(payload: ExtractRequest) -> dict:
                 "sizeEstimate": "MP3",
                 "downloadUrl": f"/api/download?url={encoded_url}&audioMode=only-audio&qualityMode=hd",
                 "filename": f"{safe_stem}.mp3",
-                "supportsBlobDownload": True,
+                "supportsBlobDownload": False,
+                "isAttachmentEndpoint": True,
             }
         )
 
@@ -310,10 +315,7 @@ def extract_media(payload: ExtractRequest) -> dict:
     }
 
 
-@app.get("/api/proxy-file")
-def proxy_file(url: str = Query(...), filename: str = Query("snapzo-media.mp4")):
-    target_url = _validate_proxy_media_url(url)
-    safe_name = _sanitize_filename_with_ext(filename, default_ext="mp4")
+def _stream_upstream_media(target_url: str, safe_name: str) -> StreamingResponse:
     mime_type = _mime_for_filename(safe_name)
     req = Request(
         target_url,
@@ -349,6 +351,13 @@ def proxy_file(url: str = Query(...), filename: str = Query("snapzo-media.mp4"))
         media_type=mime_type,
         headers=headers,
     )
+
+
+@app.get("/api/proxy-file")
+def proxy_file(url: str = Query(...), filename: str = Query("snapzo-media.mp4")):
+    target_url = _validate_proxy_media_url(url)
+    safe_name = _sanitize_filename_with_ext(filename, default_ext="mp4")
+    return _stream_upstream_media(target_url, safe_name)
 
 
 @app.get("/api/download")
@@ -427,4 +436,11 @@ def download_media(
         raise
     except Exception as exc:
         shutil.rmtree(temp_dir, ignore_errors=True)
+        ig_fallback = _try_instagram_embed_fallback(target_url)
+        if ig_fallback:
+            media_url = ig_fallback.get("video_url") or ig_fallback.get("image_url")
+            if media_url:
+                ext = "mp4" if ig_fallback.get("video_url") else "jpg"
+                safe_name = f"snapzo-ig-{ig_fallback['shortcode']}.{ext}"
+                return _stream_upstream_media(media_url, safe_name)
         raise HTTPException(status_code=422, detail=f"Download failed: {exc}") from exc
