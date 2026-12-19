@@ -385,6 +385,21 @@ def proxy_file(url: str = Query(...), filename: str = Query("snapzo-media.mp4"))
     return _stream_upstream_media(target_url, safe_name)
 
 
+def _download_url_to_file(target_url: str, dest_path: str) -> None:
+    req = Request(
+        target_url,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept": "*/*",
+        },
+    )
+    with urlopen(req, timeout=30) as resp, open(dest_path, "wb") as out:
+        shutil.copyfileobj(resp, out, length=65536)
+
+
 @app.get("/api/merge-youtube")
 def merge_youtube(
     background_tasks: BackgroundTasks,
@@ -396,29 +411,34 @@ def merge_youtube(
     clean_audio = _validate_googlevideo_url(audio_url)
     safe_name = _sanitize_filename_with_ext(filename, default_ext="mp4")
     temp_dir = tempfile.mkdtemp(prefix="snapzo_yt_")
+    raw_video = os.path.join(temp_dir, "video.mp4")
+    raw_audio = os.path.join(temp_dir, "audio.m4a")
     output_path = os.path.join(temp_dir, safe_name)
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-loglevel",
-        "error",
-        "-i",
-        clean_video,
-        "-i",
-        clean_audio,
-        "-c:v",
-        "copy",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-shortest",
-        "-movflags",
-        "+faststart",
-        output_path,
-    ]
     try:
+        _download_url_to_file(clean_video, raw_video)
+        _download_url_to_file(clean_audio, raw_audio)
+
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-i",
+            raw_video,
+            "-i",
+            raw_audio,
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-shortest",
+            "-movflags",
+            "+faststart",
+            output_path,
+        ]
         proc = subprocess.run(cmd, timeout=90, capture_output=True, text=True, check=False)
         if proc.returncode != 0 or not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
             raise HTTPException(
