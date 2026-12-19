@@ -1,4 +1,4 @@
-# Snapzo1 — Social Media Downloader
+# Snapzo — Social Media Downloader
 
 A modern, responsive **Social Media Downloader** web application built with React, TypeScript, Vite, and an optional Python (`FastAPI` + `yt-dlp`) backend for full multi-platform downloads.
 

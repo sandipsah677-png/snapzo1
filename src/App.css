@@ -1,5 +1,7 @@
 .page-shell {
   min-height: 100vh;
+  width: 100%;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   background: linear-gradient(180deg, #f3f7ff 0%, #eef4fc 60%, #e9f1fc 100%);
@@ -43,11 +45,24 @@
   gap: 16px;
 }
 
-.hero-logo {
-  width: 66px;
-  height: 66px;
+.hero-logo-ring {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  overflow: hidden;
   flex-shrink: 0;
-  filter: drop-shadow(0 8px 18px rgba(13, 91, 232, 0.45));
+  background: #071033;
+  box-shadow:
+    0 0 18px rgba(250, 204, 21, 0.35),
+    0 8px 18px rgba(7, 16, 51, 0.45);
+}
+
+.hero-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.06);
+  display: block;
 }
 
 .hero-title {
@@ -959,29 +974,75 @@
 /* ================= RESPONSIVE ================= */
 @media (max-width: 720px) {
   .hero-header {
-    padding: 20px 16px 44px;
+    padding: 18px 14px 40px;
   }
 
   .hero-inner {
     flex-direction: column;
     align-items: flex-start;
+    gap: 12px;
+  }
+
+  .hero-brand {
+    gap: 12px;
+  }
+
+  .hero-logo-ring {
+    width: 58px;
+    height: 58px;
+  }
+
+  .hero-badge {
+    font-size: 0.78rem;
+    padding: 6px 12px;
+  }
+
+  .main-content {
+    margin-top: -16px;
+    padding: 0 12px 32px;
+  }
+
+  .platform-bar-card {
+    padding: 8px 4px;
+    border-radius: 16px;
+  }
+
+  .downloader-card {
+    margin-top: 14px;
+    border-radius: 18px;
   }
 
   .downloader-card-header {
-    padding: 16px 18px;
+    padding: 15px 16px;
+  }
+
+  .clapper-icon {
+    width: 46px;
+    height: 46px;
+  }
+
+  .header-divider {
+    height: 36px;
   }
 
   .downloader-body {
-    padding: 16px;
+    padding: 14px;
   }
 
   .url-input-group {
     flex-wrap: wrap;
     padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .url-input {
+    font-size: 16px;
+    padding: 8px 2px;
   }
 
   .get-link-btn {
     width: 100%;
+    min-height: 44px;
     padding: 11px 16px;
   }
 
@@ -997,12 +1058,29 @@
     padding-top: 12px;
   }
 
+  .radio-choice {
+    min-height: 34px;
+  }
+
+  .download-now-btn {
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    padding: 13px 20px;
+    font-size: 1rem;
+  }
+
   .quick-grid {
     grid-template-columns: 1fr;
   }
 
+  .quick-card {
+    padding: 12px 14px;
+  }
+
   .features-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
   }
 
   .result-top {
@@ -1012,7 +1090,11 @@
 
   .result-thumb {
     width: 100%;
-    height: 160px;
+    height: 170px;
+  }
+
+  .result-option-row {
+    flex-wrap: wrap;
   }
 
   .footer-cloud-btn {
@@ -1021,12 +1103,25 @@
 }
 
 @media (max-width: 460px) {
+  .platform-btn {
+    padding: 8px 2px;
+    gap: 5px;
+  }
+
   .platform-icon {
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
   }
 
   .platform-label {
-    font-size: 0.74rem;
+    font-size: 0.72rem;
+  }
+
+  .hero-title {
+    font-size: 1.42rem;
+  }
+
+  .hero-subtitle {
+    font-size: 0.8rem;
   }
 }

@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
 import './App.css';
 import {
-  AppLogoIcon,
   BoltIcon,
   ChevronRightIcon,
   ClapperboardIcon,
@@ -216,11 +215,19 @@ export function App() {
         <div className="hero-wave-overlay" />
         <div className="hero-inner">
           <div className="hero-brand">
-            <AppLogoIcon className="hero-logo" />
+            <div className="hero-logo-ring">
+              <img
+                src="./snapzo-logo.jpg"
+                alt="Snapzo Logo"
+                className="hero-logo-img"
+              />
+            </div>
             <div>
               <h1 className="hero-title">
-                Social Media
-                <span className="hero-title-accent">Downloader</span>
+                Snapzo
+                <span className="hero-title-accent">
+                  Social Media Downloader
+                </span>
               </h1>
               <p className="hero-subtitle">
                 Download Videos, Photos, DP &amp; Stories Easily
