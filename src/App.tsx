@@ -694,35 +694,30 @@ export function App() {
 
             {result && (
               <div className="result-panel" aria-live="polite">
-                {result.previewVideoUrl && (
-                  <video
-                    key={result.previewVideoUrl}
-                    src={result.previewVideoUrl}
-                    poster={result.thumbnailUrl}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    className="preview-video-player"
-                  />
-                )}
-
-                {!result.previewVideoUrl && result.previewEmbedUrl && (
-                  <iframe
-                    key={result.previewEmbedUrl}
-                    src={result.previewEmbedUrl}
-                    title={result.title}
-                    className="preview-embed-frame"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                )}
-
-                {!result.previewVideoUrl && !result.previewEmbedUrl && result.thumbnailUrl && (
-                  <img
-                    src={result.thumbnailUrl}
-                    alt={result.title}
-                    className="preview-image-banner"
-                  />
+                {(result.previewVideoUrl || result.thumbnailUrl) && (
+                  <div className="preview-nonclickable-box">
+                    {result.previewVideoUrl ? (
+                      <video
+                        key={result.previewVideoUrl}
+                        src={result.previewVideoUrl}
+                        poster={result.thumbnailUrl}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        preload="metadata"
+                        disablePictureInPicture
+                        className="preview-video-player preview-media-locked"
+                      />
+                    ) : (
+                      <img
+                        src={result.thumbnailUrl}
+                        alt={result.title}
+                        className="preview-image-banner preview-media-locked"
+                      />
+                    )}
+                    <span className="preview-lock-badge">Preview</span>
+                  </div>
                 )}
 
                 <div className="result-top">

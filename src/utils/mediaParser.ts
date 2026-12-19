@@ -54,7 +54,6 @@ export interface ParsedMediaResult {
   author: string;
   thumbnailUrl?: string;
   previewVideoUrl?: string;
-  previewEmbedUrl?: string;
   isDirectFile: boolean;
   options: MediaOption[];
   note?: string;
@@ -460,11 +459,14 @@ async function resolveYouTubeMedia(
           });
         }
 
-        // Also include adaptive MP4 streams (1080p/720p for HD, 480p/360p for SD)
+        // Prefer H.264 MP4 streams paired with M4A audio so merged MP4 always has sound
         const mp4Videos = adaptive.filter((f) => f.type?.startsWith('video/mp4') && f.qualityLabel);
         const dedupByQuality = new Map<string, InvidiousFormat>();
         for (const v of mp4Videos) {
-          if (v.qualityLabel && !dedupByQuality.has(v.qualityLabel)) {
+          if (!v.qualityLabel) continue;
+          const existing = dedupByQuality.get(v.qualityLabel);
+          const isH264 = v.type?.includes('avc1') ?? false;
+          if (!existing || (isH264 && !(existing.type?.includes('avc1') ?? false))) {
             dedupByQuality.set(v.qualityLabel, v);
           }
         }
@@ -479,24 +481,34 @@ async function resolveYouTubeMedia(
             ? uniqueVideos.filter((v) => parseInt(v.qualityLabel || '0', 10) >= 720).slice(0, 2)
             : uniqueVideos.filter((v) => parseInt(v.qualityLabel || '0', 10) <= 480).slice(0, 2);
 
+        const audioFallback =
+          adaptive.find((f) => f.itag === '140') ||
+          adaptive.find((f) => f.container === 'm4a' && f.type?.startsWith('audio/')) ||
+          adaptive.find((f) => f.type?.startsWith('audio/'));
+
+        const backendBase = getConfiguredBackendBase();
         const fallbackVideos = pickedVideos.length > 0 ? pickedVideos : uniqueVideos.slice(0, 2);
         for (const vid of fallbackVideos) {
           const qLabel = vid.qualityLabel || 'MP4';
+          const canMergeWithAudio = Boolean(backendBase && vid.url && audioFallback?.url);
+          const filename = `snapzo-${ytId}-${qLabel}.mp4`;
+          const mergedUrl = canMergeWithAudio
+            ? `${backendBase}/api/merge-youtube?video_url=${encodeURIComponent(vid.url!)}&audio_url=${encodeURIComponent(audioFallback!.url!)}&filename=${encodeURIComponent(filename)}`
+            : vid.url;
+
           options.push({
             id: `yt-video-${vid.itag || qLabel}`,
-            label: `MP4 Video (${qLabel})`,
+            label: canMergeWithAudio ? `MP4 Video + Sound (${qLabel})` : `MP4 Video (${qLabel})`,
             format: 'MP4',
             quality: qLabel,
             sizeEstimate: formatBytes(vid.clen),
-            downloadUrl: vid.url,
-            filename: `snapzo-${ytId}-${qLabel}.mp4`,
+            downloadUrl: mergedUrl,
+            filename,
             supportsBlobDownload: false,
+            isAttachmentEndpoint: canMergeWithAudio,
           });
         }
 
-        const audioFallback =
-          adaptive.find((f) => f.itag === '140') ||
-          adaptive.find((f) => f.type?.startsWith('audio/'));
         if (audioFallback?.url) {
           const ext = audioFallback.container || 'm4a';
           options.push({
@@ -568,7 +580,6 @@ async function resolveYouTubeMedia(
     title,
     author,
     thumbnailUrl,
-    previewEmbedUrl: `https://www.youtube.com/embed/${ytId}?rel=0&playsinline=1`,
     isDirectFile: false,
     options,
     note:
@@ -850,14 +861,6 @@ export async function analyzeMediaLink(params: {
   }
 
   const hasBackend = Boolean(getConfiguredBackendBase());
-  let previewEmbedUrl: string | undefined;
-  if (platform === 'instagram') {
-    const igMatch = normalizedUrl.match(/instagram\.com\/(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/i);
-    if (igMatch) {
-      const kind = igMatch[1].toLowerCase() === 'p' ? 'p' : 'reel';
-      previewEmbedUrl = `https://www.instagram.com/${kind}/${igMatch[2]}/embed/`;
-    }
-  }
 
   return {
     originalUrl: normalizedUrl,
@@ -865,7 +868,6 @@ export async function analyzeMediaLink(params: {
     platformName,
     title: titleLabel,
     author: hostLabel,
-    previewEmbedUrl,
     isDirectFile: false,
     options: [],
     note: hasBackend

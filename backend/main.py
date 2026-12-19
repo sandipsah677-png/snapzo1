@@ -2,6 +2,7 @@ import html
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
@@ -51,6 +52,14 @@ def _validate_proxy_media_url(raw_url: str) -> str:
     host = (urlparse(clean).hostname or "").lower()
     if not any(host.endswith(suffix) for suffix in _ALLOWED_PROXY_HOST_SUFFIXES):
         raise HTTPException(status_code=403, detail="Disallowed media host.")
+    return clean
+
+
+def _validate_googlevideo_url(raw_url: str) -> str:
+    clean = _validate_http_url(raw_url)
+    host = (urlparse(clean).hostname or "").lower()
+    if not (host == "googlevideo.com" or host.endswith(".googlevideo.com")):
+        raise HTTPException(status_code=403, detail="Disallowed stream host.")
     return clean
 
 
@@ -376,6 +385,60 @@ def proxy_file(url: str = Query(...), filename: str = Query("snapzo-media.mp4"))
     return _stream_upstream_media(target_url, safe_name)
 
 
+@app.get("/api/merge-youtube")
+def merge_youtube(
+    background_tasks: BackgroundTasks,
+    video_url: str = Query(...),
+    audio_url: str = Query(...),
+    filename: str = Query("snapzo-youtube.mp4"),
+):
+    clean_video = _validate_googlevideo_url(video_url)
+    clean_audio = _validate_googlevideo_url(audio_url)
+    safe_name = _sanitize_filename_with_ext(filename, default_ext="mp4")
+    temp_dir = tempfile.mkdtemp(prefix="snapzo_yt_")
+    output_path = os.path.join(temp_dir, safe_name)
+
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-loglevel",
+        "error",
+        "-i",
+        clean_video,
+        "-i",
+        clean_audio,
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-shortest",
+        "-movflags",
+        "+faststart",
+        output_path,
+    ]
+    try:
+        proc = subprocess.run(cmd, timeout=90, capture_output=True, text=True, check=False)
+        if proc.returncode != 0 or not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
+            raise HTTPException(
+                status_code=422,
+                detail=f"YouTube audio/video merge failed: {proc.stderr or 'unknown error'}",
+            )
+        background_tasks.add_task(shutil.rmtree, temp_dir, True)
+        return FileResponse(
+            path=output_path,
+            filename=safe_name,
+            media_type="video/mp4",
+        )
+    except HTTPException:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
+    except Exception as exc:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise HTTPException(status_code=422, detail=f"YouTube merge error: {exc}") from exc
+
+
 @app.get("/api/download")
 def download_media(
     background_tasks: BackgroundTasks,
@@ -401,22 +464,27 @@ def download_media(
         }
         default_ext = "mp3"
     else:
-        # Prefer widely compatible H.264 (avc1) + AAC (mp4a) in MP4 so Android/iOS/Windows play cleanly
+        # Strictly prefer combined/merged video+audio with AAC sound so downloaded MP4s always have audio
         fmt = (
             "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
-            "best[height<=1080][vcodec^=avc1][ext=mp4]/"
-            "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/"
-            "best[height<=1080][ext=mp4]/best[ext=mp4]/best"
+            "bestvideo[height<=1080][vcodec^=avc1]+bestaudio/"
+            "best[height<=1080][vcodec^=avc1][acodec!=none][ext=mp4]/"
+            "bestvideo[height<=1080]+bestaudio/"
+            "best[height<=1080][acodec!=none][vcodec!=none]/"
+            "best[acodec!=none][vcodec!=none]/best"
             if qualityMode == "hd"
             else "bestvideo[height<=480][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
-            "best[height<=480][vcodec^=avc1][ext=mp4]/"
-            "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/"
-            "best[height<=480][ext=mp4]/best[ext=mp4]/best"
+            "bestvideo[height<=480][vcodec^=avc1]+bestaudio/"
+            "best[height<=480][vcodec^=avc1][acodec!=none][ext=mp4]/"
+            "bestvideo[height<=480]+bestaudio/"
+            "best[height<=480][acodec!=none][vcodec!=none]/"
+            "best[acodec!=none][vcodec!=none]/best"
         )
         ydl_opts = {
             **_base_ydl_opts(),
             "format": fmt,
             "merge_output_format": "mp4",
+            "postprocessor_args": {"merger": ["-c:v", "copy", "-c:a", "aac"]},
             "outtmpl": os.path.join(temp_dir, "%(title).50s.%(ext)s"),
         }
         default_ext = "mp4"
