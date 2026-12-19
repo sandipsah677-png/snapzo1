@@ -639,6 +639,60 @@
   display: block;
 }
 
+.preview-embed-frame {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 220px;
+  border: none;
+  border-radius: 12px;
+  background: #0f172a;
+  margin-bottom: 12px;
+  display: block;
+}
+
+.preview-image-banner {
+  width: 100%;
+  max-height: 320px;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  margin-bottom: 12px;
+  display: block;
+}
+
+.preview-download-cta {
+  margin-top: 12px;
+}
+
+.preview-download-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 12px 20px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1cb853 0%, #0d923d 100%);
+  color: #ffffff;
+  font-size: 0.98rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 18px -4px rgba(13, 146, 61, 0.45);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.preview-download-btn:hover:not(:disabled) {
+  filter: brightness(1.05);
+  transform: translateY(-1px);
+}
+
+.preview-download-btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
 .download-progress-card {
   margin-top: 16px;
   padding: 14px 16px;

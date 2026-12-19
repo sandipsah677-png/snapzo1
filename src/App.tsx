@@ -78,12 +78,17 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [result, setResult] = useState<ParsedMediaResult | null>(null);
-  const [lastQueryKey, setLastQueryKey] = useState<string>('');
   const [downloadState, setDownloadState] = useState<DownloadState | null>(null);
 
   const previewReqIdRef = useRef(0);
+  const fetchedQueryRef = useRef('');
+  const activePlatformRef = useRef<PlatformId>('youtube');
   const downloaderCardRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    activePlatformRef.current = activePlatform;
+  }, [activePlatform]);
 
   useEffect(() => {
     warmUpBackend();
@@ -102,33 +107,32 @@ export function App() {
       return;
     }
 
-    const normalized = normalizeInputUrl(trimmed, activePlatform);
-    const detected = detectPlatformFromUrl(normalized, activePlatform);
+    const fallbackPlatform = activePlatformRef.current;
+    const normalized = normalizeInputUrl(trimmed, fallbackPlatform);
+    const detected = detectPlatformFromUrl(normalized, fallbackPlatform);
+    const effectivePlatform = detected !== 'direct' ? detected : fallbackPlatform;
     const queryKey = `${normalized}|${audioMode}|${qualityMode}|${activeTool}`;
-    if (lastQueryKey === queryKey) return;
+    if (fetchedQueryRef.current === queryKey) return;
 
     const timer = window.setTimeout(() => {
       const reqId = ++previewReqIdRef.current;
-      if (detected !== 'direct') {
-        setActivePlatform(detected);
-      }
       setIsPreviewLoading(true);
       setErrorMsg(null);
 
       void analyzeMediaLink({
         rawInput: trimmed,
-        activePlatform: detected !== 'direct' ? detected : activePlatform,
+        activePlatform: effectivePlatform,
         activeTool,
         audioMode,
         qualityMode,
       })
         .then((parsed) => {
           if (reqId !== previewReqIdRef.current) return;
+          fetchedQueryRef.current = queryKey;
           setResult(parsed);
-          setLastQueryKey(queryKey);
           setInfoMsg(
             parsed.options.length > 0
-              ? 'Video ready! Click "Download Now" to save to Gallery.'
+              ? 'Video preview ready! Niche Download button par click karein.'
               : parsed.note || null
           );
         })
@@ -140,10 +144,10 @@ export function App() {
             setIsPreviewLoading(false);
           }
         });
-    }, 350);
+    }, 150);
 
     return () => window.clearTimeout(timer);
-  }, [urlInput, qualityMode, activeTool, activePlatform, lastQueryKey]);
+  }, [urlInput, qualityMode, activeTool]);
 
   const activeToolConfig = QUICK_TOOLS.find((t) => t.id === activeTool);
 
@@ -179,15 +183,15 @@ export function App() {
       const text = await navigator.clipboard.readText();
       if (text) {
         const clean = text.trim();
+        fetchedQueryRef.current = '';
         setUrlInput(clean);
         setResult(null);
-        setLastQueryKey('');
         setDownloadState(null);
         const detected = detectPlatformFromUrl(clean, activePlatform);
         if (detected !== 'direct') {
           setActivePlatform(detected);
         }
-        setInfoMsg('Loading video preview...');
+        setInfoMsg('Opening video preview...');
       } else {
         setInfoMsg('Clipboard is empty. Please paste a link manually.');
       }
@@ -232,7 +236,7 @@ export function App() {
         void triggerBrowserDownload(syncOption, (progress) => {
           setDownloadState(progress);
         });
-        setLastQueryKey(queryKey);
+        fetchedQueryRef.current = queryKey;
         setInfoMsg(
           'Download started! Check your Notification Bar / Downloads / Phone Gallery.'
         );
@@ -242,7 +246,7 @@ export function App() {
     }
 
     // If already analyzed with same parameters, download immediately
-    if (autoDownload && result && lastQueryKey === queryKey && result.options[0]?.downloadUrl) {
+    if (autoDownload && result && fetchedQueryRef.current === queryKey && result.options[0]?.downloadUrl) {
       await startInPageDownload(result.options[0]);
       setIsLoading(false);
       return;
@@ -258,7 +262,7 @@ export function App() {
       });
 
       setResult(parsed);
-      setLastQueryKey(queryKey);
+      fetchedQueryRef.current = queryKey;
 
       if (autoDownload) {
         const primary = parsed.options[0];
@@ -476,12 +480,22 @@ export function App() {
                   className="url-input"
                   value={urlInput}
                   onChange={(e) => {
-                    setUrlInput(e.target.value);
+                    const nextVal = e.target.value;
+                    fetchedQueryRef.current = '';
+                    setUrlInput(nextVal);
                     setResult(null);
-                    setLastQueryKey('');
                     setDownloadState(null);
                     setErrorMsg(null);
                     setInfoMsg(null);
+                    if (looksLikeSupportedInput(nextVal)) {
+                      const detected = detectPlatformFromUrl(
+                        normalizeInputUrl(nextVal, activePlatformRef.current),
+                        activePlatformRef.current
+                      );
+                      if (detected !== 'direct') {
+                        setActivePlatform(detected);
+                      }
+                    }
                   }}
                   placeholder={inputPlaceholder}
                   aria-label="Media URL"
@@ -492,9 +506,11 @@ export function App() {
                     type="button"
                     className="input-utility-btn"
                     onClick={() => {
+                      previewReqIdRef.current++;
+                      fetchedQueryRef.current = '';
                       setUrlInput('');
                       setResult(null);
-                      setLastQueryKey('');
+                      setIsPreviewLoading(false);
                       setDownloadState(null);
                       setErrorMsg(null);
                       setInfoMsg(null);
@@ -690,14 +706,26 @@ export function App() {
                   />
                 )}
 
+                {!result.previewVideoUrl && result.previewEmbedUrl && (
+                  <iframe
+                    key={result.previewEmbedUrl}
+                    src={result.previewEmbedUrl}
+                    title={result.title}
+                    className="preview-embed-frame"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                )}
+
+                {!result.previewVideoUrl && !result.previewEmbedUrl && result.thumbnailUrl && (
+                  <img
+                    src={result.thumbnailUrl}
+                    alt={result.title}
+                    className="preview-image-banner"
+                  />
+                )}
+
                 <div className="result-top">
-                  {!result.previewVideoUrl && result.thumbnailUrl && (
-                    <img
-                      src={result.thumbnailUrl}
-                      alt={result.title}
-                      className="result-thumb"
-                    />
-                  )}
                   <div className="result-meta">
                     <span className="result-platform-pill">
                       {result.platformName}
@@ -706,6 +734,24 @@ export function App() {
                     <div className="result-author">{result.author}</div>
                   </div>
                 </div>
+
+                {(result.options.length > 0 || (result.platform !== 'youtube' && result.platform !== 'direct')) && (
+                  <div className="preview-download-cta">
+                    <button
+                      type="button"
+                      className="preview-download-btn"
+                      disabled={isLoading}
+                      onClick={() => void runLinkAnalysis(true)}
+                    >
+                      <DownloadTrayIcon className="btn-icon" />
+                      <span>
+                        {isLoading
+                          ? 'Downloading...'
+                          : `Download Video (${qualityMode === 'hd' ? 'HD 1080p' : 'SD'})`}
+                      </span>
+                    </button>
+                  </div>
+                )}
 
                 {result.options.length > 0 && (
                   <div className="result-options-list">

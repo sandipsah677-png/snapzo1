@@ -54,6 +54,7 @@ export interface ParsedMediaResult {
   author: string;
   thumbnailUrl?: string;
   previewVideoUrl?: string;
+  previewEmbedUrl?: string;
   isDirectFile: boolean;
   options: MediaOption[];
   note?: string;
@@ -560,8 +561,6 @@ async function resolveYouTubeMedia(
     supportsBlobDownload: true,
   });
 
-  const firstVideoOption = options.find((o) => o.format === 'MP4' && o.downloadUrl);
-
   return {
     originalUrl: normalizedUrl,
     platform: 'youtube',
@@ -569,13 +568,13 @@ async function resolveYouTubeMedia(
     title,
     author,
     thumbnailUrl,
-    previewVideoUrl: firstVideoOption?.downloadUrl,
+    previewEmbedUrl: `https://www.youtube.com/embed/${ytId}?rel=0&playsinline=1`,
     isDirectFile: false,
     options,
     note:
       options.length > 1
-        ? 'Video ready hai! Upar Download Now par click karke save karein.'
-        : 'Thumbnail ready hai. Video stream server temporarily busy hone par thodi der baad dubara try karein.',
+        ? 'Video preview ready! Niche Download button par click karein.'
+        : 'Video preview ready hai!',
   };
 }
 
@@ -851,6 +850,14 @@ export async function analyzeMediaLink(params: {
   }
 
   const hasBackend = Boolean(getConfiguredBackendBase());
+  let previewEmbedUrl: string | undefined;
+  if (platform === 'instagram') {
+    const igMatch = normalizedUrl.match(/instagram\.com\/(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/i);
+    if (igMatch) {
+      const kind = igMatch[1].toLowerCase() === 'p' ? 'p' : 'reel';
+      previewEmbedUrl = `https://www.instagram.com/${kind}/${igMatch[2]}/embed/`;
+    }
+  }
 
   return {
     originalUrl: normalizedUrl,
@@ -858,10 +865,11 @@ export async function analyzeMediaLink(params: {
     platformName,
     title: titleLabel,
     author: hostLabel,
+    previewEmbedUrl,
     isDirectFile: false,
     options: [],
     note: hasBackend
-      ? `Is ${platformName} link se media extract nahi ho paya (ho sakta hai post private ho, deleted ho, ya login-required ho). Kisi public Reel/Video/Post link se try karein.`
+      ? `Is ${platformName} link se direct preview/stream extract nahi ho paya (ho sakta hai post private ya login-required ho).`
       : `${platformName} media extract karne ke liye public post/video link check karein.`,
   };
 }
