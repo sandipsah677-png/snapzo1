@@ -29,6 +29,8 @@ export interface MediaOption {
   filename?: string;
   /** True when the remote host sends CORS headers allowing fetch()->Blob download */
   supportsBlobDownload?: boolean;
+  /** True when the URL responds with Content-Disposition: attachment */
+  isAttachmentEndpoint?: boolean;
 }
 
 export interface ParsedMediaResult {
@@ -165,7 +167,7 @@ async function resolveViaBackend(params: {
 
   try {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 14000);
+    const timer = window.setTimeout(() => controller.abort(), 45000);
     const res = await fetch(`${backendBase}/api/extract`, {
       method: 'POST',
       headers: {
@@ -779,6 +781,8 @@ export async function analyzeMediaLink(params: {
     // keep platformName
   }
 
+  const hasBackend = Boolean(getConfiguredBackendBase());
+
   return {
     originalUrl: normalizedUrl,
     platform,
@@ -787,7 +791,9 @@ export async function analyzeMediaLink(params: {
     author: hostLabel,
     isDirectFile: false,
     options: [],
-    note: `${platformName} login-protected / private media ko direct browser se download karne ki permission nahi deta. Direct video/audio downloads abhi YouTube, TikTok, X (Twitter) aur direct .mp4/.mp3/.jpg links par live kaam karte hain.`,
+    note: hasBackend
+      ? `Is ${platformName} link se media extract nahi ho paya (ho sakta hai post private ho, deleted ho, ya login-required ho). Kisi public Reel/Video/Post link se try karein.`
+      : `${platformName} media extract karne ke liye public post/video link check karein.`,
   };
 }
 
@@ -817,11 +823,13 @@ export async function triggerBrowserDownload(option: MediaOption): Promise<'blob
 
   const anchor = document.createElement('a');
   anchor.href = option.downloadUrl;
-  anchor.target = '_blank';
-  anchor.rel = 'noopener noreferrer';
+  if (!option.isAttachmentEndpoint) {
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+  }
   anchor.download = filename;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  return 'opened';
+  return option.isAttachmentEndpoint ? 'blob' : 'opened';
 }

@@ -531,8 +531,8 @@ export function App() {
                         {opt.downloadUrl && (
                           <a
                             href={opt.downloadUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                            target={opt.isAttachmentEndpoint ? undefined : '_blank'}
+                            rel={opt.isAttachmentEndpoint ? undefined : 'noopener noreferrer'}
                             download={opt.filename}
                             className="result-row-btn"
                             onClick={(e) => void handleOptionClick(e, opt)}
