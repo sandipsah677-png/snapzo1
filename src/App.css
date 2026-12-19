@@ -573,31 +573,6 @@
   cursor: wait;
 }
 
-.helper-links-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
-.text-link-btn {
-  background: none;
-  border: none;
-  padding: 0;
-  color: #1d4ed8;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.text-link-btn:hover {
-  color: #1e40af;
-}
 
 /* Feedback & Result Panel */
 .status-alert {
@@ -738,6 +713,10 @@
 }
 
 .result-row-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
   padding: 7px 14px;
   border: none;
   border-radius: 8px;
@@ -761,35 +740,6 @@
   color: #475569;
 }
 
-.api-config-box {
-  margin-top: 12px;
-  padding: 12px;
-  border-radius: 12px;
-  background: #f8fafc;
-  border: 1px dashed #cbd5e1;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.api-config-label {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: #334155;
-}
-
-.api-config-row {
-  display: flex;
-  gap: 8px;
-}
-
-.api-config-input {
-  flex: 1;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  font-size: 0.82rem;
-}
 
 /* ================= SECTIONS ================= */
 .section-block {

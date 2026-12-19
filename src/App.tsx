@@ -25,9 +25,10 @@ import {
   YouTubeIcon,
 } from './components/Icons';
 import {
-  PLATFORM_SAMPLES,
   QUICK_TOOLS,
   analyzeMediaLink,
+  detectPlatformFromUrl,
+  normalizeInputUrl,
   triggerBrowserDownload,
   type AudioMode,
   type MediaOption,
@@ -36,8 +37,6 @@ import {
   type QualityMode,
   type QuickToolId,
 } from './utils/mediaParser';
-
-const STORAGE_API_KEY = 'snapzo1_resolver_api_url';
 
 function renderPlatformIcon(platform: PlatformId, className: string) {
   switch (platform) {
@@ -69,14 +68,7 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [result, setResult] = useState<ParsedMediaResult | null>(null);
-  const [showApiSettings, setShowApiSettings] = useState(false);
-  const [customApiUrl, setCustomApiUrl] = useState<string>(() => {
-    try {
-      return localStorage.getItem(STORAGE_API_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  const [lastQueryKey, setLastQueryKey] = useState<string>('');
 
   const downloaderCardRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -109,69 +101,25 @@ export function App() {
     window.setTimeout(() => inputRef.current?.focus(), 320);
   }
 
-  function handleSaveApiUrl() {
-    try {
-      localStorage.setItem(STORAGE_API_KEY, customApiUrl.trim());
-      setInfoMsg(
-        customApiUrl.trim()
-          ? 'Custom extractor API endpoint saved.'
-          : 'Custom extractor API endpoint cleared.'
-      );
-      setErrorMsg(null);
-    } catch {
-      setErrorMsg('Unable to save setting in browser storage.');
-    }
-  }
-
   async function handlePasteClipboard() {
     setErrorMsg(null);
     try {
       const text = await navigator.clipboard.readText();
       if (text) {
-        setUrlInput(text.trim());
-        setInfoMsg('Link pasted from clipboard.');
+        const clean = text.trim();
+        setUrlInput(clean);
+        const detected = detectPlatformFromUrl(clean, activePlatform);
+        if (detected !== 'direct') {
+          setActivePlatform(detected);
+        }
+        setInfoMsg('Link pasted! Click "Get Link" or "Download Now".');
       } else {
-        setInfoMsg('Clipboard is empty. Paste a URL manually.');
+        setInfoMsg('Clipboard is empty. Please paste a link manually.');
       }
     } catch {
-      setInfoMsg('Clipboard access blocked — please paste with Ctrl+V.');
+      setInfoMsg('Clipboard permission blocked — please paste using Ctrl+V.');
       inputRef.current?.focus();
     }
-  }
-
-  function handleTrySample() {
-    const sample = activeToolConfig
-      ? activeToolConfig.sampleUrl
-      : PLATFORM_SAMPLES[activePlatform];
-    setUrlInput(sample);
-    setErrorMsg(null);
-    setInfoMsg('Sample link filled. Click "Get Link" or "Download Now"!');
-  }
-
-  async function fetchFromCustomEndpoint(targetUrl: string): Promise<string | null> {
-    const endpoint = customApiUrl.trim();
-    if (!endpoint) return null;
-
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        url: targetUrl,
-        audioFormat: 'mp3',
-        downloadMode: audioMode === 'only-audio' ? 'audio' : 'auto',
-        videoQuality: qualityMode === 'hd' ? '1080' : '480',
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Extractor API returned HTTP ${response.status}`);
-    }
-
-    const payload = (await response.json()) as { url?: string; downloadUrl?: string };
-    return payload.url || payload.downloadUrl || null;
   }
 
   async function runLinkAnalysis(autoDownload: boolean) {
@@ -180,6 +128,25 @@ export function App() {
       setErrorMsg('Please paste a valid video, photo, DP, or story link first.');
       setInfoMsg(null);
       inputRef.current?.focus();
+      return;
+    }
+
+    const normalized = normalizeInputUrl(trimmed, activePlatform);
+    const detected = detectPlatformFromUrl(normalized, activePlatform);
+    if (detected !== 'direct') {
+      setActivePlatform(detected);
+    }
+
+    const queryKey = `${normalized}|${audioMode}|${qualityMode}|${activeTool}`;
+
+    // If already analyzed with same parameters, download immediately
+    if (autoDownload && result && lastQueryKey === queryKey && result.options[0]?.downloadUrl) {
+      const outcome = await triggerBrowserDownload(result.options[0]);
+      setInfoMsg(
+        outcome === 'blob'
+          ? `Downloading ${result.options[0].label}...`
+          : `Opening download for ${result.options[0].label}...`
+      );
       return;
     }
 
@@ -196,61 +163,50 @@ export function App() {
         qualityMode,
       });
 
-      if (customApiUrl.trim()) {
-        try {
-          const resolvedUrl = await fetchFromCustomEndpoint(parsed.originalUrl);
-          if (resolvedUrl) {
-            parsed.options = parsed.options.map((opt, idx) =>
-              idx === 0 ? { ...opt, downloadUrl: resolvedUrl } : opt
-            );
-            parsed.note = 'Stream resolved via your configured extractor endpoint.';
-          }
-        } catch (apiErr) {
-          const msg = apiErr instanceof Error ? apiErr.message : 'Extractor endpoint failed';
-          parsed.note = `Custom API notice: ${msg}`;
-        }
-      }
-
       setResult(parsed);
+      setLastQueryKey(queryKey);
 
       if (autoDownload) {
         const primary = parsed.options[0];
         if (primary?.downloadUrl) {
-          await triggerBrowserDownload(
-            primary.downloadUrl,
-            primary.filename || 'snapzo1-download'
-          );
-          setInfoMsg(`Started download: ${primary.label}`);
-        } else if (parsed.thumbnailUrl) {
+          const outcome = await triggerBrowserDownload(primary);
           setInfoMsg(
-            'Media link analyzed! Preview & HD thumbnail download are ready below.'
+            outcome === 'blob'
+              ? `Downloading started: ${primary.label}`
+              : `Download link opened: ${primary.label} (all formats are also listed below).`
           );
         } else {
           setInfoMsg(
-            'Media link verified! Choose an option below or configure an extractor API endpoint.'
+            parsed.note || 'Link checked. Check available options below.'
           );
         }
+      } else if (parsed.options.length > 0) {
+        setInfoMsg(`Found ${parsed.options.length} downloadable option(s) below.`);
       }
     } catch {
-      setErrorMsg('Could not parse this link. Please check the URL and try again.');
+      setErrorMsg('Could not process this link. Please check the URL and try again.');
     } finally {
       setIsLoading(false);
     }
   }
 
-  async function handleOptionDownload(option: MediaOption) {
-    if (option.downloadUrl) {
-      await triggerBrowserDownload(
-        option.downloadUrl,
-        option.filename || `snapzo1-${option.id}.${option.format.toLowerCase()}`
-      );
-      setInfoMsg(`Downloading ${option.label}...`);
+  async function handleOptionClick(
+    e: React.MouseEvent<HTMLAnchorElement>,
+    option: MediaOption
+  ) {
+    if (!option.downloadUrl) {
+      e.preventDefault();
       return;
     }
-
-    setInfoMsg(
-      `Selected "${option.label}". Direct stream extraction requires a backend URL (click "API Settings" above to connect one).`
-    );
+    if (option.supportsBlobDownload) {
+      e.preventDefault();
+      const outcome = await triggerBrowserDownload(option);
+      setInfoMsg(
+        outcome === 'blob'
+          ? `Downloading ${option.label}...`
+          : `Opening ${option.label}...`
+      );
+    }
   }
 
   return (
@@ -426,6 +382,7 @@ export function App() {
                     onClick={() => {
                       setUrlInput('');
                       setResult(null);
+                      setLastQueryKey('');
                       setErrorMsg(null);
                       setInfoMsg(null);
                     }}
@@ -531,53 +488,10 @@ export function App() {
                   onClick={() => void runLinkAnalysis(true)}
                 >
                   <DownloadTrayIcon className="btn-icon" />
-                  <span>{isLoading ? 'Preparing...' : 'Download Now'}</span>
+                  <span>{isLoading ? 'Preparing Download...' : 'Download Now'}</span>
                 </button>
-
-                <div className="helper-links-row">
-                  <button
-                    type="button"
-                    className="text-link-btn"
-                    onClick={handleTrySample}
-                  >
-                    Try sample link
-                  </button>
-                  <span>•</span>
-                  <button
-                    type="button"
-                    className="text-link-btn"
-                    onClick={() => setShowApiSettings((prev) => !prev)}
-                  >
-                    {showApiSettings ? 'Hide API Settings' : 'API Settings'}
-                  </button>
-                </div>
               </div>
             </form>
-
-            {showApiSettings && (
-              <div className="api-config-box">
-                <label className="api-config-label" htmlFor="api-endpoint-input">
-                  Optional Extractor API Endpoint (e.g. Cobalt / yt-dlp server URL)
-                </label>
-                <div className="api-config-row">
-                  <input
-                    id="api-endpoint-input"
-                    type="url"
-                    className="api-config-input"
-                    placeholder="https://your-extractor-api.example.com/"
-                    value={customApiUrl}
-                    onChange={(e) => setCustomApiUrl(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="result-row-btn"
-                    onClick={handleSaveApiUrl}
-                  >
-                    Save
-                  </button>
-                </div>
-              </div>
-            )}
 
             {errorMsg && <div className="status-alert error">{errorMsg}</div>}
             {infoMsg && <div className="status-alert info">{infoMsg}</div>}
@@ -601,28 +515,35 @@ export function App() {
                   </div>
                 </div>
 
-                <div className="result-options-list">
-                  {result.options.map((opt) => (
-                    <div className="result-option-row" key={opt.id}>
-                      <div className="result-option-info">
-                        <span className="format-tag">{opt.format}</span>
-                        <div>
-                          <span className="result-option-label">{opt.label}</span>
-                          <span className="result-option-size">
-                            ({opt.sizeEstimate})
-                          </span>
+                {result.options.length > 0 && (
+                  <div className="result-options-list">
+                    {result.options.map((opt) => (
+                      <div className="result-option-row" key={opt.id}>
+                        <div className="result-option-info">
+                          <span className="format-tag">{opt.format}</span>
+                          <div>
+                            <span className="result-option-label">{opt.label}</span>
+                            <span className="result-option-size">
+                              ({opt.sizeEstimate})
+                            </span>
+                          </div>
                         </div>
+                        {opt.downloadUrl && (
+                          <a
+                            href={opt.downloadUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            download={opt.filename}
+                            className="result-row-btn"
+                            onClick={(e) => void handleOptionClick(e, opt)}
+                          >
+                            Download
+                          </a>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        className="result-row-btn"
-                        onClick={() => void handleOptionDownload(opt)}
-                      >
-                        {opt.downloadUrl ? 'Download' : 'Select'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
 
                 {result.note && <p className="result-note">{result.note}</p>}
               </div>
