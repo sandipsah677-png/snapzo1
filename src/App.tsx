@@ -14,7 +14,6 @@ import {
   InstagramIcon,
   LinkChainIcon,
   MoreDotsIcon,
-  MusicNoteBadgeIcon,
   PinterestIcon,
   RocketBadgeIcon,
   ShieldCheckBadgeIcon,
@@ -32,7 +31,6 @@ import {
   normalizeInputUrl,
   saveBlobUrlToDevice,
   triggerBrowserDownload,
-  type AudioMode,
   type DownloadState,
   type MediaOption,
   type ParsedMediaResult,
@@ -65,7 +63,7 @@ export function App() {
   const [showMorePlatforms, setShowMorePlatforms] = useState(false);
   const [activeTool, setActiveTool] = useState<QuickToolId>('video');
   const [urlInput, setUrlInput] = useState('');
-  const [audioMode, setAudioMode] = useState<AudioMode>('with-audio');
+  const audioMode = 'with-audio' as const;
   const [qualityMode, setQualityMode] = useState<QualityMode>('hd');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -460,44 +458,9 @@ export function App() {
                 </button>
               </div>
 
-              {/* Audio & Quality Options */}
+              {/* Quality Options */}
               <div className="options-panel">
-                <div className="option-column">
-                  <div className="option-heading">
-                    <MusicNoteBadgeIcon className="option-badge-icon" />
-                    <span>
-                      Select Audio{' '}
-                      <span className="option-heading-muted">(Optional)</span>
-                    </span>
-                  </div>
-                  <div className="radio-row">
-                    <label className="radio-choice">
-                      <input
-                        type="radio"
-                        name="audioMode"
-                        value="with-audio"
-                        checked={audioMode === 'with-audio'}
-                        onChange={() => setAudioMode('with-audio')}
-                      />
-                      <span className="radio-circle" />
-                      <span>With Audio</span>
-                    </label>
-
-                    <label className="radio-choice">
-                      <input
-                        type="radio"
-                        name="audioMode"
-                        value="only-audio"
-                        checked={audioMode === 'only-audio'}
-                        onChange={() => setAudioMode('only-audio')}
-                      />
-                      <span className="radio-circle" />
-                      <span>Only Audio</span>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="option-column">
+                <div className="option-column option-column-single">
                   <div className="option-heading">
                     <HdBadgeIcon className="hd-badge-icon" />
                     <span>Select Quality</span>
