@@ -231,6 +231,7 @@ def extract_media(payload: ExtractRequest) -> dict:
                 "title": ig_fallback["title"],
                 "author": ig_fallback["author"],
                 "thumbnailUrl": ig_fallback.get("thumbnail"),
+                "previewVideoUrl": options[0]["downloadUrl"] if ig_fallback.get("video_url") else None,
                 "options": options,
             }
 
@@ -305,12 +306,27 @@ def extract_media(payload: ExtractRequest) -> dict:
             }
         )
 
+    preview_video_url = None
+    for fmt in info.get("formats") or []:
+        if (
+            fmt.get("ext") == "mp4"
+            and fmt.get("url")
+            and fmt.get("vcodec") not in (None, "none")
+            and fmt.get("acodec") not in (None, "none")
+        ):
+            preview_video_url = fmt["url"]
+            if (fmt.get("height") or 0) <= 720:
+                break
+    if not preview_video_url and info.get("ext") == "mp4" and info.get("url"):
+        preview_video_url = info.get("url")
+
     return {
         "originalUrl": target_url,
         "platformName": platform_name,
         "title": title,
         "author": author,
         "thumbnailUrl": thumbnail,
+        "previewVideoUrl": preview_video_url,
         "options": options,
     }
 

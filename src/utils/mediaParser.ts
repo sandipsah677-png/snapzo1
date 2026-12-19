@@ -53,6 +53,7 @@ export interface ParsedMediaResult {
   title: string;
   author: string;
   thumbnailUrl?: string;
+  previewVideoUrl?: string;
   isDirectFile: boolean;
   options: MediaOption[];
   note?: string;
@@ -235,6 +236,7 @@ async function resolveViaBackend(params: {
       title?: string;
       author?: string;
       thumbnailUrl?: string;
+      previewVideoUrl?: string;
       options?: MediaOption[];
     };
 
@@ -245,6 +247,10 @@ async function resolveViaBackend(params: {
         : opt.downloadUrl,
     }));
 
+    const resolvedPreview = data.previewVideoUrl?.startsWith('/')
+      ? `${backendBase}${data.previewVideoUrl}`
+      : data.previewVideoUrl;
+
     if (options.length === 0) return null;
 
     return {
@@ -254,6 +260,7 @@ async function resolveViaBackend(params: {
       title: data.title || `${params.platformName} Media`,
       author: data.author || params.platformName,
       thumbnailUrl: data.thumbnailUrl,
+      previewVideoUrl: resolvedPreview,
       isDirectFile: false,
       options,
     };
@@ -553,6 +560,8 @@ async function resolveYouTubeMedia(
     supportsBlobDownload: true,
   });
 
+  const firstVideoOption = options.find((o) => o.format === 'MP4' && o.downloadUrl);
+
   return {
     originalUrl: normalizedUrl,
     platform: 'youtube',
@@ -560,11 +569,12 @@ async function resolveYouTubeMedia(
     title,
     author,
     thumbnailUrl,
+    previewVideoUrl: firstVideoOption?.downloadUrl,
     isDirectFile: false,
     options,
     note:
       options.length > 1
-        ? 'Tip: Agar video player naye tab me khule, to right-click karke "Save video as..." ya 3-dots menu se Download par click karein.'
+        ? 'Video ready hai! Upar Download Now par click karke save karein.'
         : 'Thumbnail ready hai. Video stream server temporarily busy hone par thodi der baad dubara try karein.',
   };
 }
@@ -674,6 +684,7 @@ async function resolveTikTokMedia(
       title: d.title || 'TikTok Video',
       author: d.author?.nickname || d.author?.unique_id || 'TikTok Creator',
       thumbnailUrl: d.cover,
+      previewVideoUrl: d.play || d.hdplay,
       isDirectFile: false,
       options,
     };
@@ -750,6 +761,7 @@ async function resolveXTwitterMedia(normalizedUrl: string): Promise<ParsedMediaR
       title: tweet.text || `Post by @${tweet.author?.screen_name || user}`,
       author: tweet.author?.name ? `${tweet.author.name} (@${tweet.author.screen_name})` : `@${user}`,
       thumbnailUrl: thumb,
+      previewVideoUrl: tweet.media?.videos?.[0]?.url,
       isDirectFile: false,
       options,
       note:
@@ -776,6 +788,7 @@ export async function analyzeMediaLink(params: {
   if (platform === 'direct') {
     const ext = normalizedUrl.split('?')[0].split('.').pop()?.toUpperCase() || 'FILE';
     const isImage = /^(JPG|JPEG|PNG|WEBP)$/i.test(ext);
+    const isVideo = /^(MP4|WEBM|MOV)$/i.test(ext);
     return {
       originalUrl: normalizedUrl,
       platform,
@@ -783,6 +796,7 @@ export async function analyzeMediaLink(params: {
       title: `Direct ${ext} Media File`,
       author: 'Direct Download Link',
       thumbnailUrl: isImage ? normalizedUrl : undefined,
+      previewVideoUrl: isVideo ? normalizedUrl : undefined,
       isDirectFile: true,
       options: [
         {

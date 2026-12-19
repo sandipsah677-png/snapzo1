@@ -59,6 +59,13 @@ function renderPlatformIcon(platform: PlatformId, className: string) {
   }
 }
 
+function looksLikeSupportedInput(raw: string): boolean {
+  const t = raw.trim();
+  if (!t || t.length < 5) return false;
+  if (t.startsWith('@') && t.length > 2) return true;
+  return /^https?:\/\/[^/\s]+\.[^/\s]+/i.test(t) || /^[a-z0-9-]+\.[a-z]{2,}\/\S+/i.test(t);
+}
+
 export function App() {
   const [activePlatform, setActivePlatform] = useState<PlatformId>('youtube');
   const [showMorePlatforms, setShowMorePlatforms] = useState(false);
@@ -67,11 +74,16 @@ export function App() {
   const audioMode = 'with-audio' as const;
   const [qualityMode, setQualityMode] = useState<QualityMode>('hd');
   const [isLoading, setIsLoading] = useState(false);
+  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [result, setResult] = useState<ParsedMediaResult | null>(null);
   const [lastQueryKey, setLastQueryKey] = useState<string>('');
   const [downloadState, setDownloadState] = useState<DownloadState | null>(null);
+
+  const previewReqIdRef = useRef(0);
+  const downloaderCardRef = useRef<HTMLElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     warmUpBackend();
@@ -84,8 +96,54 @@ export function App() {
     };
   }, [downloadState?.blobUrl]);
 
-  const downloaderCardRef = useRef<HTMLElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    const trimmed = urlInput.trim();
+    if (!looksLikeSupportedInput(trimmed)) {
+      return;
+    }
+
+    const normalized = normalizeInputUrl(trimmed, activePlatform);
+    const detected = detectPlatformFromUrl(normalized, activePlatform);
+    const queryKey = `${normalized}|${audioMode}|${qualityMode}|${activeTool}`;
+    if (lastQueryKey === queryKey) return;
+
+    const timer = window.setTimeout(() => {
+      const reqId = ++previewReqIdRef.current;
+      if (detected !== 'direct') {
+        setActivePlatform(detected);
+      }
+      setIsPreviewLoading(true);
+      setErrorMsg(null);
+
+      void analyzeMediaLink({
+        rawInput: trimmed,
+        activePlatform: detected !== 'direct' ? detected : activePlatform,
+        activeTool,
+        audioMode,
+        qualityMode,
+      })
+        .then((parsed) => {
+          if (reqId !== previewReqIdRef.current) return;
+          setResult(parsed);
+          setLastQueryKey(queryKey);
+          setInfoMsg(
+            parsed.options.length > 0
+              ? 'Video ready! Click "Download Now" to save to Gallery.'
+              : parsed.note || null
+          );
+        })
+        .catch(() => {
+          // Wait for manual Download Now click if auto-preview fails
+        })
+        .finally(() => {
+          if (reqId === previewReqIdRef.current) {
+            setIsPreviewLoading(false);
+          }
+        });
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [urlInput, qualityMode, activeTool, activePlatform, lastQueryKey]);
 
   const activeToolConfig = QUICK_TOOLS.find((t) => t.id === activeTool);
 
@@ -122,11 +180,14 @@ export function App() {
       if (text) {
         const clean = text.trim();
         setUrlInput(clean);
+        setResult(null);
+        setLastQueryKey('');
+        setDownloadState(null);
         const detected = detectPlatformFromUrl(clean, activePlatform);
         if (detected !== 'direct') {
           setActivePlatform(detected);
         }
-        setInfoMsg('Link pasted! Click "Download Now".');
+        setInfoMsg('Loading video preview...');
       } else {
         setInfoMsg('Clipboard is empty. Please paste a link manually.');
       }
@@ -153,12 +214,6 @@ export function App() {
 
     const queryKey = `${normalized}|${audioMode}|${qualityMode}|${activeTool}`;
 
-    // If already analyzed with same parameters, download immediately
-    if (autoDownload && result && lastQueryKey === queryKey && result.options[0]?.downloadUrl) {
-      await startInPageDownload(result.options[0]);
-      return;
-    }
-
     setIsLoading(true);
     setErrorMsg(null);
     setInfoMsg(null);
@@ -166,7 +221,7 @@ export function App() {
 
     // Synchronously start native device download before any await so Android/iOS
     // saves straight to Downloads & Phone Gallery without gesture expiry.
-    if (autoDownload && detected !== 'youtube' && detected !== 'tiktok' && detected !== 'x') {
+    if (autoDownload && detected !== 'youtube' && detected !== 'direct') {
       const syncOption = getDirectBackendDownloadOption(
         normalized,
         detected,
@@ -184,6 +239,13 @@ export function App() {
         setIsLoading(false);
         return;
       }
+    }
+
+    // If already analyzed with same parameters, download immediately
+    if (autoDownload && result && lastQueryKey === queryKey && result.options[0]?.downloadUrl) {
+      await startInPageDownload(result.options[0]);
+      setIsLoading(false);
+      return;
     }
 
     try {
@@ -413,7 +475,14 @@ export function App() {
                   type="text"
                   className="url-input"
                   value={urlInput}
-                  onChange={(e) => setUrlInput(e.target.value)}
+                  onChange={(e) => {
+                    setUrlInput(e.target.value);
+                    setResult(null);
+                    setLastQueryKey('');
+                    setDownloadState(null);
+                    setErrorMsg(null);
+                    setInfoMsg(null);
+                  }}
                   placeholder={inputPlaceholder}
                   aria-label="Media URL"
                 />
@@ -488,6 +557,13 @@ export function App() {
                 </div>
               </div>
             </form>
+
+            {isPreviewLoading && !result && (
+              <div className="preview-loading-box" aria-live="polite">
+                <span className="status-dot pulse" />
+                <span>Opening video preview...</span>
+              </div>
+            )}
 
             {errorMsg && <div className="status-alert error">{errorMsg}</div>}
             {infoMsg && <div className="status-alert info">{infoMsg}</div>}
@@ -602,8 +678,20 @@ export function App() {
 
             {result && (
               <div className="result-panel" aria-live="polite">
+                {result.previewVideoUrl && (
+                  <video
+                    key={result.previewVideoUrl}
+                    src={result.previewVideoUrl}
+                    poster={result.thumbnailUrl}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="preview-video-player"
+                  />
+                )}
+
                 <div className="result-top">
-                  {result.thumbnailUrl && (
+                  {!result.previewVideoUrl && result.thumbnailUrl && (
                     <img
                       src={result.thumbnailUrl}
                       alt={result.title}
